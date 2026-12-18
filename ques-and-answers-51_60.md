@@ -19,31 +19,60 @@ Fourth, for **performance**, we need to minimize re-renders. We should use `Reac
 
 Finally, consider **features** like sorting, filtering, and pagination. These should be implemented in a way that they can be handled either on the client-side for smaller datasets or on the server-side for very large datasets. The component's API should allow the user to specify whether these operations are client-side or server-side.
 
-**Supporting Code Snippet:**
+**Supporting Code Snippet (Typed Virtualized Grid with Stable Memoized Row):**
 
-Here is a simplified example of a virtualized grid using a custom hook for the virtualization logic.
+```tsx
+import React, { useMemo, useState, type CSSProperties, type UIEvent } from 'react';
 
-```typescript
-import React, { useState, useCallback, useMemo } from 'react';
+interface Column<T> {
+  key: keyof T;
+  name: string;
+}
 
-// Custom hook for virtualization
-const useVirtualization = (itemCount, itemHeight, containerHeight) => {
+interface VirtualRowProps<T extends { id: string | number }> {
+  item: T;
+  columns: Column<T>[];
+  style: CSSProperties;
+}
+
+// CRITICAL: Define memoized Row OUTSIDE DataGrid so its component identity
+// stays stable across renders (defining it inside would remount rows on every scroll!).
+function RowInner<T extends { id: string | number }>({
+  item,
+  columns,
+  style,
+}: VirtualRowProps<T>) {
+  return (
+    <div style={style} className="flex items-center border-b">
+      {columns.map((column) => (
+        <div key={String(column.key)} className="flex-1 px-3 truncate">
+          {String(item[column.key])}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const MemoizedRow = React.memo(RowInner) as typeof RowInner;
+
+function useVirtualization(itemCount: number, itemHeight: number, containerHeight: number, overscan = 4) {
   const [scrollTop, setScrollTop] = useState(0);
 
-  const startIndex = Math.floor(scrollTop / itemHeight);
+  const startIndex = Math.max(0, Math.floor(scrollTop / itemHeight) - overscan);
   const endIndex = Math.min(
     itemCount - 1,
-    Math.floor((scrollTop + containerHeight) / itemHeight)
+    Math.ceil((scrollTop + containerHeight) / itemHeight) + overscan,
   );
 
   const visibleItems = useMemo(() => {
-    const items = [];
+    const items: { index: number; style: CSSProperties }[] = [];
     for (let i = startIndex; i <= endIndex; i++) {
       items.push({
         index: i,
         style: {
           position: 'absolute',
-          top: `${i * itemHeight}px`,
+          top: 0,
+          transform: `translateY(${i * itemHeight}px)`, // GPU-friendly positioning
           width: '100%',
           height: `${itemHeight}px`,
         },
@@ -52,55 +81,42 @@ const useVirtualization = (itemCount, itemHeight, containerHeight) => {
     return items;
   }, [startIndex, endIndex, itemHeight]);
 
-  const handleScroll = (e) => {
+  const handleScroll = (e: UIEvent<HTMLDivElement>) => {
     setScrollTop(e.currentTarget.scrollTop);
   };
 
   return { visibleItems, handleScroll };
-};
+}
 
-const DataGrid = ({ data, columns, itemHeight, containerHeight }) => {
+export function DataGrid<T extends { id: string | number }>({
+  data,
+  columns,
+  itemHeight,
+  containerHeight,
+}: {
+  data: T[];
+  columns: Column<T>[];
+  itemHeight: number;
+  containerHeight: number;
+}) {
   const { visibleItems, handleScroll } = useVirtualization(
     data.length,
     itemHeight,
-    containerHeight
+    containerHeight,
   );
 
-  const Row = React.memo(({ item, style }) => {
-    return (
-      <div style={style}>
-        {columns.map((column) => (
-          <div key={column.key}>{item[column.key]}</div>
-        ))}
-      </div>
-    );
-  });
-
   return (
-    <div
-      style={{ height: `${containerHeight}px`, overflowY: 'auto' }}
-      onScroll={handleScroll}
-    >
-      <div
-        style={{
-          position: 'relative',
-          height: `${data.length * itemHeight}px`,
-        }}
-      >
-        {visibleItems.map(({ index, style }) => (
-          <Row key={index} item={data[index]} style={style} />
-        ))}
+    <div style={{ height: containerHeight, overflowY: 'auto' }} onScroll={handleScroll}>
+      <div style={{ position: 'relative', height: data.length * itemHeight }}>
+        {visibleItems.map(({ index, style }) => {
+          const item = data[index];
+          return (
+            <MemoizedRow key={item.id} item={item} columns={columns} style={style} />
+          );
+        })}
       </div>
     </div>
   );
-};
-
-// Example Usage
-const MyLargeTable = () => {
-    const largeData = useMemo(() => Array.from({ length: 10000 }, (_, i) => ({ id: i, name: `User ${i}` })), []);
-    const columns = useMemo(() => [{ key: 'id', name: 'ID' }, { key: 'name', name: 'Name' }], []);
-
-    return <DataGrid data={largeData} columns={columns} itemHeight={30} containerHeight={500} />
 }
 ```
 
@@ -110,34 +126,41 @@ const MyLargeTable = () => {
 
 **Verbal Answer:**
 
-Testing a custom hook is a bit different from testing a component because a hook can't be rendered on its own. You need to test it within the context of a component. The recommended way to do this is with the `@testing-library/react-hooks` library, which provides a `renderHook` function.
+A custom hook cannot be called outside a React component, so in React 18/19 you test it using `renderHook` built directly into **`@testing-library/react`** (the standalone `@testing-library/react-hooks` package and `react-dom/test-utils` are deprecated/removed).
 
-The `renderHook` function allows you to render a hook in isolation and test its return values and any updates to them. It returns a `result` object that contains the current value of your hook.
+Here is the modern workflow with **Vitest** and **React Testing Library**:
+1.  Import `renderHook`, `act`, and `waitFor` from `@testing-library/react` (or `act` directly from `react`).
+2.  Call `renderHook((props) => useMyHook(props), { initialProps, wrapper })`. Use `wrapper` whenever the hook depends on a Context Provider (such as TanStack Query's `QueryClientProvider` or Redux `Provider`).
+3.  Inspect the latest return value via `result.current`.
+4.  Wrap state transitions in `act(() => { ... })` and assert asynchronous updates using `await waitFor(() => expect(...))`.
+5.  Use `rerender(nextProps)` to verify how the hook reacts when inputs change, and `unmount()` to verify cleanup logic (such as aborting fetches or removing listeners).
 
-Here's the general process:
-1.  Import `renderHook` from `@testing-library/react-hooks` and `act` from `react-dom/test-utils`.
-2.  Call `renderHook` with a callback function that calls your custom hook.
-3.  Use the `result.current` property to access the hook's return value.
-4.  If your hook has any asynchronous updates, you can use `waitForNextUpdate` to wait for them to complete.
-5.  If you need to trigger an update, you can wrap it in an `act` call.
+**Supporting Code Snippet (Vitest + `@testing-library/react`):**
 
-This approach allows you to test the logic of your custom hook in isolation, without needing to create a dummy component just for testing.
-
-**Supporting Code Snippet:**
-
-```typescript
-import { renderHook, act } from '@testing-library/react-hooks';
-import { useCounter } from './useCounter'; // A simple custom hook
+```tsx
+import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { useCounter } from './useCounter';
 
 describe('useCounter', () => {
-  it('should increment the counter', () => {
-    const { result } = renderHook(() => useCounter());
+  it('increments and resets with updated initial props', () => {
+    const { result, rerender } = renderHook(
+      ({ initial }: { initial: number }) => useCounter(initial),
+      { initialProps: { initial: 0 } },
+    );
 
     act(() => {
       result.current.increment();
     });
 
     expect(result.current.count).toBe(1);
+
+    rerender({ initial: 10 });
+    act(() => {
+      result.current.reset();
+    });
+
+    expect(result.current.count).toBe(10);
   });
 });
 ```
@@ -164,65 +187,72 @@ This approach has several advantages:
 -   **Parallelism:** By using `useQueries` for the comments, we can fetch them in parallel, which is faster than fetching them one by one.
 -   **Maintainable:** The code is easy to read and understand. Each data fetching concern is separated into its own `useQuery` or `useQueries` call.
 
-**Supporting Code Snippet:**
+**Supporting Code Snippet (TanStack Query v5 `skipToken` + `useQueries` `combine`):**
 
-```typescript
-import { useQuery, useQueries } from '@tanstack/react-query';
+```tsx
+import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 
-const fetchUser = async () => {
-  const { data } = await axios.get('/api/user');
-  return data;
-};
+interface User { id: string; name: string }
+interface Post { id: string; title: string }
+interface Comment { id: string; body: string }
 
-const fetchPosts = async (userId) => {
-  const { data } = await axios.get(`/api/posts?userId=${userId}`);
-  return data;
-};
+const fetchUser = async (): Promise<User> =>
+  (await axios.get<User>('/api/user')).data;
 
-const fetchComments = async (postId) => {
-  const { data } = await axios.get(`/api/comments?postId=${postId}`);
-  return data;
-};
+const fetchPosts = async (userId: string): Promise<Post[]> =>
+  (await axios.get<Post[]>('/api/posts', { params: { userId } })).data;
 
-function UserDashboard() {
-  const { data: user } = useQuery({ queryKey: ['user'], queryFn: fetchUser });
-  const userId = user?.id;
+const fetchComments = async (postId: string): Promise<Comment[]> =>
+  (await axios.get<Comment[]>('/api/comments', { params: { postId } })).data;
 
-  const { data: posts } = useQuery({
-    queryKey: ['posts', userId],
-    queryFn: () => fetchPosts(userId),
-    enabled: !!userId, // Only run this query when userId is available
+export function UserDashboard() {
+  const { data: user } = useQuery({
+    queryKey: ['user'],
+    queryFn: fetchUser,
   });
-  const postIds = posts?.map(post => post.id);
 
-  const commentQueries = useQueries({
-    queries: (postIds ?? []).map(postId => {
-      return {
-        queryKey: ['comments', postId],
-        queryFn: () => fetchComments(postId),
-        enabled: !!postIds, // Only run when postIds are available
-      }
-    })
-  })
+  // TanStack Query v5 `skipToken` keeps `user.id` strictly narrowed to `string`
+  const { data: posts = [] } = useQuery({
+    queryKey: ['posts', user?.id],
+    queryFn: user ? () => fetchPosts(user.id) : skipToken,
+  });
+
+  // `combine` maps parallel query results cleanly by postId (UseQueryResult has no `.queryKey`)
+  const commentsByPostId = useQueries({
+    queries: posts.map((post) => ({
+      queryKey: ['comments', post.id] as const,
+      queryFn: () => fetchComments(post.id),
+      staleTime: 60_000,
+    })),
+    combine: (results) => {
+      const map: Record<string, { data?: Comment[]; isPending: boolean }> = {};
+      posts.forEach((post, index) => {
+        map[post.id] = {
+          data: results[index]?.data,
+          isPending: results[index]?.isPending ?? true,
+        };
+      });
+      return map;
+    },
+  });
 
   return (
     <div>
-      {user && <h1>{user.name}'s Dashboard</h1>}
-      {posts && (
-        <div>
-          <h2>Posts</h2>
-          {posts.map(post => (
-            <div key={post.id}>
-              <h3>{post.title}</h3>
-              {/* Find the corresponding comment query for this post */}
-              {commentQueries.find(q => q.queryKey[1] === post.id)?.data?.map(comment => (
-                <p key={comment.id}>{comment.body}</p>
-              ))}
-            </div>
-          ))}
-        </div>
-      )}
+      {user && <h1>{user.name}&apos;s Dashboard</h1>}
+      {posts.map((post) => {
+        const entry = commentsByPostId[post.id];
+        return (
+          <section key={post.id}>
+            <h3>{post.title}</h3>
+            {entry?.isPending ? (
+              <p>Loading comments...</p>
+            ) : (
+              entry?.data?.map((comment) => <p key={comment.id}>{comment.body}</p>)
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -254,103 +284,136 @@ Frameworks like Astro and Fresh are built around the Islands Architecture patter
 
 ---
 
-### 55. What are some advanced features of Zod that you find useful?
+### 55. What are the most impactful advanced features of Zod (including Zod v4 updates) for enterprise applications?
 
 **Verbal Answer:**
 
-Zod is a powerful validation library, and it has some advanced features that are very useful in complex applications.
+Zod is the standard runtime-validation and TypeScript inference layer for enterprise forms (`react-hook-form`) and API boundary validation. **Zod v4** (released in 2025 and standard in 2026) rewrote the core engine for dramatically faster runtime parsing (up to 6x–14x faster) and up to 100x fewer TypeScript type instantiations—fixing IDE slowdowns on large monorepos.
 
-- **`refine` and `superRefine`:** These allow you to add custom validation logic that depends on multiple fields. For example, you can use `refine` to check if a `password` and `confirmPassword` field match. `superRefine` is a more powerful version that gives you more control over the error messages.
-- **`transform`:** This allows you to transform the data after it has been validated. For example, you could use `transform` to convert a string to a number or to create a new object from the validated data.
-- **`merge`:** You can use `merge` to combine two schemas into a new schema. This is useful for creating variations of a base schema.
-- **`discriminatedUnion`:** This is a powerful feature for validating objects that can have different shapes based on a "discriminator" field. For example, you could have an `event` object that has different properties depending on the `eventType`.
-- **`preprocess`:** This allows you to modify the data *before* it's validated. For example, you could use `preprocess` to trim whitespace from a string or to convert an empty string to `undefined`.
+Key features I rely on in enterprise apps:
+*   **Top-Level Tree-Shakeable Formats & `zod/mini` (Zod v4):** Format validators like `z.email()`, `z.uuid()`, and `z.url()` are top-level functions, and `zod/mini` (~2 KB gzipped) offers a functional, tree-shakeable API for bundle-sensitive client apps.
+*   **Native JSON Schema Conversion (`z.toJSONSchema()`):** Zod v4 converts schemas to standard JSON Schema natively—ideal for OpenAPI specs, backend contracts, or structured AI outputs without third-party plugins.
+*   **`z.discriminatedUnion`:** Validates polymorphic API responses or payment methods (e.g., `'ach' | 'wire' | 'card'`) in O(1) lookup time with precise error reporting.
+*   **`refine` / `superRefine`:** Cross-field business rules (e.g., `password === confirmPassword`, or ensuring `endDate > startDate`) with exact field-level error paths.
+*   **`transform` & `z.file()`:** Coerce/normalize payloads after validation (trimming strings, parsing currency strings to integer cents) and validate browser `File` uploads natively with size/MIME constraints.
+*   **Schema Composition (`.extend()`, `.pick()`, `.omit()`):** Derive form create/update DTOs from a single domain entity schema so types never drift.
 
-These features make Zod a very flexible and powerful tool for data validation, both on the client and the server.
-
-**Supporting Code Snippet:**
+**Supporting Code Snippet (Zod v4 + TypeScript):**
 
 ```typescript
 import { z } from 'zod';
 
-const UserSchema = z.object({
-  name: z.string(),
-  email: z.string().email(),
+// Top-level Zod v4 formats + unified `error` parameter
+const BaseUserSchema = z.object({
+  id: z.uuid(),
+  email: z.email({ error: 'Enter a valid corporate email' }),
+  name: z.string().trim().min(2),
 });
 
-const UserWithPasswordSchema = UserSchema.merge(z.object({
-  password: z.string().min(8),
-}));
+// Extend schema + cross-field validation
+const RegistrationSchema = BaseUserSchema.omit({ id: true })
+  .extend({
+    password: z.string().min(12),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    error: 'Passwords do not match',
+    path: ['confirmPassword'],
+  });
 
-const TransformedSchema = z.string().transform((val) => val.length);
+// Fast O(1) discriminated union for payment methods
+const PaymentMethodSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('ach'), routingNumber: z.string().length(9), accountNumber: z.string() }),
+  z.object({ type: z.literal('wire'), swiftCode: z.string().min(8), iban: z.string() }),
+]);
 
-const RefinedSchema = z.object({
-  password: z.string(),
-  confirmPassword: z.string(),
-}).refine((data) => data.password === data.confirmPassword, {
-  message: "Passwords don't match",
-  path: ['confirmPassword'],
-});
+// Native Zod v4 JSON Schema generation
+const paymentJsonSchema = z.toJSONSchema(PaymentMethodSchema);
+export type RegistrationInput = z.infer<typeof RegistrationSchema>;
+export { paymentJsonSchema };
 ```
 
 ---
 
-### 56. How would you implement a "load more" button with TanStack Query?
+### 56. How would you implement a "load more" button with TanStack Query v5?
 
 **Verbal Answer:**
 
-Implementing a "load more" button with TanStack Query is a common use case for infinite scrolling. The `useInfiniteQuery` hook is designed specifically for this purpose.
+Implementing a "Load More" paginated feed uses **`useInfiniteQuery`** from TanStack Query v5:
+1.  Provide a mandatory **`initialPageParam`** (introduced in v5, replacing default parameter values in `queryFn`)—such as `1` for page numbers or `null` for cursor-based APIs.
+2.  In `queryFn({ pageParam, signal })`, forward the cursor/page and `AbortSignal` to your API client.
+3.  Define **`getNextPageParam(lastPage)`** to return the next cursor/page number, or `undefined` when no further pages exist (which sets `hasNextPage` to `false`).
+4.  Render pages from `data?.pages` (always guarding `data` while `isPending` is true, and using stable page indices or cursor keys—never `page.nextPage`, which is `undefined` on the final page).
+5.  Trigger `fetchNextPage()` from the button while disabling it when `!hasNextPage || isFetchingNextPage`.
 
-Here's how it works:
-1.  You use `useInfiniteQuery` instead of `useQuery`.
-2.  In your query function, you receive a `pageParam` that you can use to fetch the correct page of data.
-3.  You need to provide a `getNextPageParam` function that tells TanStack Query how to get the `pageParam` for the next page. This function receives the last page of data and should return the next page number or `undefined` if there are no more pages.
-4.  The `useInfiniteQuery` hook returns a `fetchNextPage` function that you can call to fetch the next page of data. You would typically call this function when the user clicks a "load more" button.
-5.  The `data` returned by the hook is an object that contains a `pages` array. Each item in the `pages` array is a page of data.
+**Supporting Code Snippet (TanStack Query v5 + TypeScript):**
 
-This approach makes it easy to implement infinite scrolling in a declarative way, and TanStack Query handles all the complexity of managing the pages of data and the loading states.
-
-**Supporting Code Snippet:**
-
-```typescript
+```tsx
+import React from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import axios from 'axios';
 
-const fetchProjects = async ({ pageParam = 1 }) => {
-  const { data } = await axios.get(`/api/projects?page=${pageParam}`);
+interface Project {
+  id: string;
+  name: string;
+}
+
+interface ProjectsPage {
+  projects: Project[];
+  nextCursor: string | null;
+}
+
+const fetchProjects = async ({
+  pageParam,
+  signal,
+}: {
+  pageParam: string | null;
+  signal: AbortSignal;
+}): Promise<ProjectsPage> => {
+  const { data } = await axios.get<ProjectsPage>('/api/projects', {
+    params: { cursor: pageParam ?? undefined },
+    signal,
+  });
   return data;
 };
 
-function Projects() {
+export function ProjectsFeed() {
   const {
     data,
+    isPending,
+    isError,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery({
     queryKey: ['projects'],
     queryFn: fetchProjects,
-    getNextPageParam: (lastPage, pages) => lastPage.nextPage,
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
+
+  if (isPending) return <p>Loading projects...</p>;
+  if (isError) return <p>Failed to load projects.</p>;
 
   return (
     <div>
-      {data.pages.map((page) => (
-        <React.Fragment key={page.nextPage}>
+      {data.pages.map((page, pageIndex) => (
+        <React.Fragment key={pageIndex}>
           {page.projects.map((project) => (
             <p key={project.id}>{project.name}</p>
           ))}
         </React.Fragment>
       ))}
       <button
-        onClick={() => fetchNextPage()}
+        type="button"
+        onClick={() => void fetchNextPage()}
         disabled={!hasNextPage || isFetchingNextPage}
       >
         {isFetchingNextPage
           ? 'Loading more...'
           : hasNextPage
-          ? 'Load More'
-          : 'Nothing more to load'}
+            ? 'Load More'
+            : 'All projects loaded'}
       </button>
     </div>
   );
@@ -359,47 +422,44 @@ function Projects() {
 
 ---
 
-### 57. What is the difference between `push` and `replace` in React Router?
+### 57. What is the difference between `push` and `replace` navigation in TanStack Router?
 
 **Verbal Answer:**
 
-In React Router, both `push` and `replace` are used for navigation, but they have a key difference in how they affect the browser's history stack.
+In TanStack Router, navigating programmatically with `useNavigate()`, redirecting inside `beforeLoad`/`loader` via `redirect()`, or clicking a `<Link>` all update the browser's History API. By default, navigation uses **`push`** (`replace: false`), whereas passing **`replace: true`** overwrites the current history entry:
 
-- **`push`:** When you use `push`, you are adding a new entry to the history stack. This is the most common type of navigation. When the user clicks the back button, they will go back to the previous page.
+- **`push` (default, `replace: false`):** Appends a new entry onto the browser's history stack. When the user clicks the browser Back button, they return cleanly to the previous URL (ideal for drilling from `/accounts` into `/accounts/42`).
 
-- **`replace`:** When you use `replace`, you are replacing the current entry in the history stack. This means that when the user clicks the back button, they will not go back to the page they were just on. Instead, they will go back to the page before that.
+- **`replace` (`replace: true`):** Replaces the current entry in the history stack instead of adding a new one. Clicking Back skips the replaced route completely and goes to the entry before it.
 
-You would use `replace` in situations where you don't want the user to be able to go back to the current page. For example:
-- After a user logs in, you might want to `replace` the login page with the dashboard. You don't want the user to be able to click the back button and go back to the login page.
-- If you have a multi-step form, you might want to `replace` the current step with the next step.
+You should use `replace: true` whenever returning to the previous route would create a broken UX or redirect loop:
+- **Post-login or auth guard redirects:** After signing in at `/login` (or redirecting an unauthenticated user inside `beforeLoad`), use `replace: true` so hitting Back doesn't drop an authenticated user back onto the login page.
+- **High-frequency URL search-param updates:** When syncing debounced filter or sort inputs to search params (`navigate({ search: (prev) => ({ ...prev, q }), replace: true })`), replacing avoids polluting the user's Back button with 20 keystroke entries.
 
-In most cases, you will use `push`. You should only use `replace` when you have a specific reason to modify the history stack.
+**Supporting Code Snippet (TanStack Router):**
 
-**Supporting Code Snippet:**
+```tsx
+import { Link, useNavigate } from '@tanstack/react-router';
 
-```javascript
-import { useNavigate } from 'react-router-dom';
-
-function Login() {
+export function LoginButton() {
   const navigate = useNavigate();
 
-  const handleLogin = () => {
-    // After login, replace the /login route with /dashboard
-    navigate('/dashboard', { replace: true });
+  const handleLogin = async () => {
+    await signIn();
+    // Replace /login in history so Back button does not return to the login screen
+    await navigate({ to: '/dashboard', replace: true });
   };
 
-  return <button onClick={handleLogin}>Log In</button>;
+  return <button type="button" onClick={handleLogin}>Log In</button>;
 }
 
-function SomeOtherComponent() {
-    const navigate = useNavigate();
-
-    const handleClick = () => {
-        // Navigate to /some-page and add it to the history
-        navigate('/some-page');
-    }
-
-    return <button onClick={handleClick}>Go to some page</button>
+export function AccountNavigation({ accountId }: { accountId: string }) {
+  return (
+    // Default behavior pushes onto history so Back returns to the accounts list
+    <Link to="/accounts/$accountId" params={{ accountId }} preload="intent">
+      Open Account
+    </Link>
+  );
 }
 ```
 

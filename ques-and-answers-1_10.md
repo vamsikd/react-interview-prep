@@ -3,53 +3,76 @@
 
 ---
 
-### 1. What are the key new features in React 18 and 19, and how do they impact application development?
+### 1. What are the key new features in React 18, 19, and 19.2 (including React Compiler 1.0), and how do they impact enterprise development?
 
 **Verbal Answer:**
 
-React 18 and 19 have introduced a host of features focused on concurrency, performance, and developer experience.
+From React 18 through React 19.2 and React Compiler 1.0 (now mainstream in 2026), React evolved from manual performance tuning and imperative effects toward declarative concurrency, automatic memoization, and cleaner state/async primitives.
 
-**React 18 Highlights:**
-
-*   **Concurrent Rendering:** This is the flagship feature, allowing React to prepare multiple versions of your UI simultaneously. It's the foundation for other features like transitions and Suspense.
-*   **Automatic Batching:** State updates are now automatically batched, even those inside promises, timeouts, or native event handlers. This reduces the number of re-renders, leading to better performance.
-*   **Transitions:** `useTransition` allows you to mark certain updates as "non-urgent." This keeps the UI responsive to critical interactions (like typing) while less critical updates (like filtering a list) happen in the background.
-*   **Suspense for Data Fetching:** Natively handle loading states for data fetching, providing a more declarative way to manage asynchronous operations.
+**React 18 Foundation:**
+*   **Concurrent Rendering:** Allows React to interrupt, pause, and prioritize UI renders so urgent user input stays responsive while heavier updates render in the background.
+*   **Automatic Batching:** State updates inside promises, timers, and native event handlers are batched into a single re-render.
+*   **Transitions (`useTransition`, `useDeferredValue`):** Mark non-urgent UI updates (like filtering large grids) as transitions so typing never lags.
 
 **React 19 Highlights:**
+*   **Actions & Async Transitions:** Form and mutation flows handle pending states, errors, and optimistic UI natively with `useActionState`, `useFormStatus`, and `useOptimistic`.
+*   **The `use()` API:** Reads Promises (integrating with `<Suspense>`) or Context inside render—even conditionally inside `if` blocks or loops.
+*   **`ref` as a regular prop:** Functional components accept `ref` directly in props, eliminating `forwardRef` boilerplate across component libraries like shadcn/ui.
+*   **React Server Components (RSC) & Document Metadata:** Zero-bundle server components plus native `<title>`/`<meta>` hoisting.
 
-*   **Actions:** A new way to manage data mutations and form submissions. Actions simplify handling pending states, errors, and optimistic updates.
-*   **New Hooks for Actions:**
-    *   `useActionState`: Manages the state of an action (e.g., pending, error).
-    *   `useFormStatus`: Provides status information about a form, great for design systems.
-    *   `useOptimistic`: Allows for showing a temporary, "optimistic" state while an async operation completes.
-*   **The `use` API:** A new way to read resources like Promises or context within the render function. It simplifies async data fetching and can be used conditionally.
-*   **React Server Components (RSC):** A major paradigm shift allowing components to be rendered on the server, improving initial page load and SEO.
-*   **`ref` as a prop:** You can now pass `ref` as a prop to functional components, often eliminating the need for `forwardRef`.
-*   **Built-in Document Metadata:** Manage `<title>`, `<meta>`, and `<link>` tags directly in your components for better SEO.
+**React 19.2 & React Compiler 1.0 (Late 2025–2026):**
+*   **React Compiler 1.0:** Build-time automatic memoization of components, values, and callbacks based on the Rules of React—eliminating most manual `useMemo`, `useCallback`, and `React.memo` boilerplate while catching impure render bugs via `eslint-plugin-react-hooks`.
+*   **`<Activity mode="visible" | "hidden">`:** Preserves DOM and component state when hidden (unlike conditional unmounting) while automatically unmounting/pausing effects and deprioritizing background updates (unlike CSS `display: none`). Ideal for multi-tab enterprise dashboards, drawers, and pre-rendering likely next routes.
+*   **`useEffectEvent`:** Extracts non-reactive logic from `useEffect` so callbacks always read the latest props/state without forcing subscriptions or WebSockets to reconnect whenever unrelated UI state (like `theme`) changes.
+*   **Performance Tracks in DevTools:** Native scheduler and transition tracks in Chrome/React DevTools for diagnosing INP and render bottlenecks.
 
-These advancements empower developers to build highly performant, user-friendly, and maintainable applications.
+**Common Interviewer Follow-ups:**
+*   *Does React Compiler mean you never write `useMemo` again?* Mostly yes, except as an explicit escape hatch when stabilizing values for third-party non-React libraries or complex effect dependencies.
+*   *How does `<Activity mode="hidden">` differ from `display: none`?* `<Activity>` unmounts effects (stopping polling/timers/WebSocket listeners) and defers re-renders until idle, while keeping form state and DOM alive.
 
-**Supporting Code Snippet (React 19 Actions):**
+**Supporting Code Snippet (React 19 Actions + TypeScript):**
 
-```javascript
-import React, { useActionState } from 'react';
+```tsx
+import { useActionState, useOptimistic } from 'react';
 
-async function increment(count) {
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  return count + 1;
+type TransferState = { error: string | null; count: number };
+
+async function submitTransfer(
+  prevState: TransferState,
+  formData: FormData,
+): Promise<TransferState> {
+  const amount = Number(formData.get('amount'));
+  if (!amount || amount <= 0) {
+    return { ...prevState, error: 'Enter a valid transfer amount.' };
+  }
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  return { error: null, count: prevState.count + 1 };
 }
 
-function App() {
-  const [count, setCount, isPending] = useActionState(increment, 0);
+export function QuickTransferForm() {
+  const [state, formAction, isPending] = useActionState(submitTransfer, {
+    error: null,
+    count: 0,
+  });
+  const [optimisticCount, addOptimistic] = useOptimistic(
+    state.count,
+    (current, delta: number) => current + delta,
+  );
 
   return (
-    <div>
-      <p>Count: {count}</p>
-      <button onClick={() => setCount()} disabled={isPending}>
-        {isPending ? 'Incrementing...' : 'Increment'}
+    <form
+      action={(formData) => {
+        addOptimistic(1);
+        formAction(formData);
+      }}
+    >
+      <input name="amount" type="number" placeholder="Amount" />
+      <button type="submit" disabled={isPending}>
+        {isPending ? 'Submitting...' : 'Submit Transfer'}
       </button>
-    </div>
+      <p>Submitted transfers: {optimisticCount}</p>
+      {state.error && <p role="alert">{state.error}</p>}
+    </form>
   );
 }
 ```
@@ -73,6 +96,12 @@ In short:
 - Use `useCallback` to avoid re-creating functions, especially when passing them as props to child components.
 
 A common mistake is to wrap every function in `useCallback`. This can be an anti-pattern, as the overhead of the hook itself can outweigh the benefits if the component is not re-rendering often or if the child component is not memoized.
+
+**2026 Senior Context (React Compiler 1.0):**
+In codebases running **React Compiler 1.0**, the compiler automatically memoizes derived values, JSX elements, and callback references at build time—making manual `useMemo`, `useCallback`, and `React.memo` unnecessary in most components. However, senior engineers still need to understand referential equality for:
+1. Codebases that haven't enabled React Compiler yet.
+2. Debugging why the compiler bailed out on a component (e.g., mutating props/refs during render).
+3. Explicitly stabilizing references passed to non-React imperative APIs or effect dependencies.
 
 **Supporting Code Snippet:**
 
@@ -182,60 +211,79 @@ Here's how it simplifies things:
 2.  **Automatic Caching:** TanStack Query automatically caches data. If you request the same data again, it will be served from the cache first, making your application feel much faster. It has smart defaults for when to refetch data in the background to keep it fresh.
 3.  **Background Refetching:** It can automatically refetch data in the background when the window is refocused, the network reconnects, or on a configurable interval. This helps keep the data on the screen up-to-date without any manual intervention.
 4.  **Mutations and Optimistic Updates:** For creating, updating, or deleting data, you use the `useMutation` hook. This simplifies handling the loading and error states of mutations. It also supports "optimistic updates," where you update the UI *before* the server responds, making the application feel incredibly responsive. If the mutation fails, TanStack Query will automatically roll back the UI to its previous state.
-5.  **Pagination and Infinite Scrolling:** It has built-in support for common UI patterns like pagination (`useQuery` with `keepPreviousData`) and infinite scrolling (`useInfiniteQuery`), which can be complex to implement manually.
+5.  **Pagination and Infinite Scrolling:** In **TanStack Query v5**, paginated tables stay flicker-free using `placeholderData: keepPreviousData` (replacing v4's `keepPreviousData: true`), and infinite feeds use `useInfiniteQuery` with `initialPageParam`.
+6.  **Type-Safe `queryOptions()` Factories (Enterprise Standard):** Defining shared query keys and fetchers with `queryOptions(...)` lets you reuse the exact same typed config across `useQuery`, `useSuspenseQuery`, `prefetchQuery`, and `queryClient.getQueryData`.
+7.  **`staleTime` vs. `gcTime`:** `staleTime` controls how long cached data is considered fresh (no background refetch); `gcTime` (renamed from `cacheTime` in v5) controls how long unused/inactive cache entries remain in memory before garbage collection.
 
 **What is Prefetching?**
 
-Prefetching is a performance optimization technique where you fetch data *before* a user needs it. With TanStack Query, you can use the `queryClient.prefetchQuery` method to fetch data and store it in the cache. When the user navigates to a view that requires this data, it's already available, making the UI appear to load instantly.
+Prefetching fetches data *before* the user navigates to a view using `queryClient.prefetchQuery` (on link hover, route loader, or parent render). When the user clicks, the data is already warm in the cache for instant rendering.
 
-A common use case is to prefetch data when a user hovers over a link. When they click, the data is already cached and ready to be displayed.
+**Supporting Code Snippet (TanStack Query v5 + TypeScript + `queryOptions`):**
 
-By using TanStack Query, you can significantly reduce the amount of code you write for data fetching and server state management, leading to a more maintainable and performant application.
-
-**Supporting Code Snippet (with Prefetching):**
-
-```javascript
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+```tsx
+import {
+  keepPreviousData,
+  queryOptions,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import axios from 'axios';
 
-const fetchTodos = async () => {
-  const { data } = await axios.get('/api/todos');
-  return data;
+interface AccountSummary {
+  id: string;
+  name: string;
+  balanceCents: number;
+}
+
+// Reusable, type-safe query factory (TanStack Query v5 best practice)
+export const accountQueries = {
+  list: (page: number) =>
+    queryOptions({
+      queryKey: ['accounts', { page }] as const,
+      queryFn: async ({ signal }): Promise<AccountSummary[]> => {
+        const { data } = await axios.get<AccountSummary[]>('/api/accounts', {
+          params: { page },
+          signal, // Automatic request cancellation on unmount/param change
+        });
+        return data;
+      },
+      staleTime: 60_000,
+      gcTime: 5 * 60_000,
+      placeholderData: keepPreviousData,
+    }),
+  detail: (id: string) =>
+    queryOptions({
+      queryKey: ['accounts', id] as const,
+      queryFn: async ({ signal }): Promise<AccountSummary> => {
+        const { data } = await axios.get<AccountSummary>(`/api/accounts/${id}`, {
+          signal,
+        });
+        return data;
+      },
+      staleTime: 60_000,
+    }),
 };
 
-const fetchTodoById = async (id) => {
-  const { data } = await axios.get(`/api/todos/${id}`);
-  return data;
-};
-
-function Todos() {
+export function AccountList({ page }: { page: number }) {
   const queryClient = useQueryClient();
+  const { data: accounts, isPending, isError } = useQuery(accountQueries.list(page));
 
-  const { data: todos, isLoading, isError } = useQuery({
-    queryKey: ['todos'],
-    queryFn: fetchTodos,
-  });
-
-  const prefetchTodo = async (id) => {
-    await queryClient.prefetchQuery({
-      queryKey: ['todos', id],
-      queryFn: () => fetchTodoById(id),
-    });
+  const handlePrefetch = (id: string) => {
+    void queryClient.prefetchQuery(accountQueries.detail(id));
   };
 
-  if (isLoading) return <div>Loading...</div>;
-  if (isError) return <div>Error fetching data</div>;
+  if (isPending) return <div>Loading accounts...</div>;
+  if (isError) return <div>Failed to load accounts.</div>;
 
   return (
-    <div>
-      <ul>
-        {todos.map((todo) => (
-          <li key={todo.id} onMouseEnter={() => prefetchTodo(todo.id)}>
-            {todo.title}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ul>
+      {accounts.map((account) => (
+        <li key={account.id} onMouseEnter={() => handlePrefetch(account.id)}>
+          {account.name}
+        </li>
+      ))}
+    </ul>
   );
 }
 ```
@@ -381,61 +429,60 @@ function UncontrolledForm() {
 
 **Verbal Answer:**
 
-Designing a secure routing system for an enterprise app involves several layers of protection. Here's a common approach using React Router:
+Designing a secure routing system for an enterprise app involves several layers of protection. Here's the modern approach using **TanStack Router**:
 
-1.  **Authentication:** First, you need to know who the user is. This is typically handled by a login flow that results in an authentication token (like a JWT) being stored securely (e.g., in an HttpOnly cookie). You'd have a global state (e.g., in a Context or Redux store) that tracks the user's authentication status and their roles.
+1.  **Authentication & Typed Router Context:** First, you authenticate the user via an HttpOnly session cookie (BFF pattern) and expose the auth state (`isAuthenticated`, `roles`) into TanStack Router using `createRootRouteWithContext<RouterContext>()`. Every route guard receives strongly typed `context.auth` without relying on ad-hoc globals.
 
-2.  **Protected Routes:** You would create a higher-order component or a wrapper component (often called `ProtectedRoute` or `PrivateRoute`) that checks for the user's authentication status. If the user is not authenticated, it redirects them to the login page. This component would wrap all the routes that require a user to be logged in.
+2.  **Pathless Layout Guards (`beforeLoad`):** Instead of rendering a wrapper component that mounts first and redirects inside an effect (causing UI flash), TanStack Router runs `beforeLoad` **before** child loaders or components ever execute. Placing protected screens under a pathless layout route (e.g., `src/routes/_authenticated.tsx`) guards the entire subtree cleanly while keeping `/_authenticated` out of the public URL.
 
-3.  **Role-Based Access Control (RBAC):** For different user roles (e.g., 'admin', 'editor', 'viewer'), you can extend the `ProtectedRoute` to also check for the user's roles. You could pass the required roles as a prop to the `ProtectedRoute`. The component would then check if the authenticated user has at least one of the required roles. If not, you could redirect them to a "Not Authorized" page (like a 403 page) or back to the dashboard.
+3.  **Role-Based Access Control (RBAC):** Inside `beforeLoad`, check both authentication and required roles. If unauthenticated, `throw redirect({ to: '/login', search: { redirectTo: location.href }, replace: true })`. If authenticated but lacking the required role (e.g., `'admin'`), `throw redirect({ to: '/unauthorized', replace: true })`. Using `replace: true` ensures the Back button doesn't trap users in a redirect loop.
 
-4.  **Route Configuration:** You can create a centralized route configuration array that defines the path, component, and required roles for each route. This makes it easier to manage and reason about your routing logic. You can then loop over this configuration to generate your routes.
+4.  **Nested Role Subtrees:** You can nest further pathless guards—for example, `src/routes/_authenticated/_admin.tsx` for admin-only views—so access rules remain declarative, composable, and co-located with the file-based route tree.
 
-5.  **Server-Side Authorization:** It's crucial to remember that client-side routing is for UI/UX purposes only. You **must** also implement authorization checks on your backend API. The client can always be manipulated, so your API should never trust the client to enforce security. Every API request should be authenticated and authorized on the server before returning data or performing an action.
+5.  **Server-Side Authorization:** It's crucial to remember that client-side routing is for UI/UX purposes only. You **must** also enforce authentication and authorization checks on your backend API. The client can always be manipulated, so your API must verify the session and user roles on every request before returning data or performing mutations.
 
-**Supporting Code Snippet:**
+**Supporting Code Snippet (TanStack Router):**
 
-```javascript
-import React from 'react';
-import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
-import { useAuth } from './auth-context'; // Custom hook to get auth state
+```tsx
+// src/routes/__root.tsx
+import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
 
-// A wrapper for routes that require authentication and specific roles
-function ProtectedRoute({ allowedRoles }) {
-  const { user } = useAuth(); // { isAuthenticated: true, roles: ['admin'] }
-
-  if (!user.isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
-
-  const hasRequiredRole = user.roles.some(role => allowedRoles.includes(role));
-
-  if (!hasRequiredRole) {
-    return <Navigate to="/unauthorized" replace />;
-  }
-
-  return <Outlet />; // Renders the child route's element
+export interface RouterContext {
+  auth: {
+    isAuthenticated: boolean;
+    roles: string[];
+  };
 }
 
-function AppRoutes() {
-  return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/unauthorized" element={<UnauthorizedPage />} />
+export const Route = createRootRouteWithContext<RouterContext>()({
+  component: () => <Outlet />,
+});
 
-      {/* Protected routes */}
-      <Route element={<ProtectedRoute allowedRoles={['admin', 'editor']} />}>
-        <Route path="/dashboard" element={<DashboardPage />} />
-      </Route>
+// src/routes/_authenticated.tsx (guards all child routes in /_authenticated/*)
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 
-      <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
-        <Route path="/admin" element={<AdminPage />} />
-      </Route>
+export const Route = createFileRoute('/_authenticated')({
+  beforeLoad: ({ context, location }) => {
+    if (!context.auth.isAuthenticated) {
+      throw redirect({
+        to: '/login',
+        search: { redirectTo: location.href },
+        replace: true,
+      });
+    }
+  },
+  component: () => <Outlet />,
+});
 
-      {/* ... other routes */}
-    </Routes>
-  );
-}
+// src/routes/_authenticated/_admin.tsx (nested RBAC guard for admin-only routes)
+export const AdminLayoutRoute = createFileRoute('/_authenticated/_admin')({
+  beforeLoad: ({ context }) => {
+    if (!context.auth.roles.includes('admin')) {
+      throw redirect({ to: '/unauthorized', replace: true });
+    }
+  },
+  component: () => <Outlet />,
+});
 ```
 
 ---

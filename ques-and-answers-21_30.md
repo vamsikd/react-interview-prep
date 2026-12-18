@@ -167,43 +167,45 @@ The idea is to split that large bundle into smaller "chunks" that can be loaded 
 
 The best place to implement code-splitting is at the route level. When a user navigates to a new page, they are already expecting a small loading delay, which makes it a perfect time to fetch the code for that page.
 
-You simply wrap your `<Routes>` component from React Router in a `<Suspense>` component. Then, for each of your page components in your route configuration, you import them using `React.lazy`. This ensures that users only download the code for the page they are currently visiting, making the initial load much faster. The code for other pages will only be fetched when the user navigates to them.
+With **TanStack Router**, route-level code splitting goes one step further than manual `React.lazy()` wrappers. Enabling `autoCodeSplitting: true` in `@tanstack/router-plugin/vite` automatically splits every route's `component`, `pendingComponent`, and `errorComponent` into separate lazy chunks while keeping the route's critical `loader` and `validateSearch` logic ready to execute immediately—so data fetching and JS chunk downloading happen in parallel instead of creating a waterfall. For heavy sub-widgets *inside* a route (such as a charting library or PDF viewer), you still pair `React.lazy()` with `<Suspense fallback={...}>`.
 
-**Supporting Code Snippet:**
+**Supporting Code Snippet (TanStack Router `autoCodeSplitting` + Component `React.lazy`):**
 
-```javascript
-import React, { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
+```tsx
+// 1. vite.config.ts — automatic route-level code splitting
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { tanstackRouter } from '@tanstack/router-plugin/vite';
 
-// Dynamically import the page components using React.lazy
-const HomePage = lazy(() => import('./pages/HomePage'));
-const AboutPage = lazy(() => import('./pages/AboutPage'));
-const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+export default defineConfig({
+  plugins: [
+    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+    react(),
+  ],
+});
 
-// A simple loading component to show as a fallback
-const LoadingFallback = () => <div>Loading page...</div>;
+// 2. src/routes/dashboard.tsx — route chunk is split automatically by the plugin
+import { Suspense, lazy } from 'react';
+import { createFileRoute } from '@tanstack/react-router';
 
-function App() {
+// Heavy widget inside the route is still split on demand with React.lazy + Suspense
+const PortfolioChart = lazy(() => import('../components/PortfolioChart'));
+
+export const Route = createFileRoute('/dashboard')({
+  pendingComponent: () => <div>Loading dashboard...</div>,
+  component: DashboardPage,
+});
+
+function DashboardPage() {
   return (
-    <Router>
-      <nav>
-        <Link to="/">Home</Link> | <Link to="/about">About</Link> | <Link to="/dashboard">Dashboard</Link>
-      </nav>
-
-      {/* Wrap the routes in a Suspense component */}
-      <Suspense fallback={<LoadingFallback />}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-        </Routes>
+    <section>
+      <h1>Dashboard</h1>
+      <Suspense fallback={<div>Loading chart...</div>}>
+        <PortfolioChart />
       </Suspense>
-    </Router>
+    </section>
   );
 }
-
-// Assume you have files like './pages/HomePage.js' that export a default component:
-// export default function HomePage() { return <h1>Home Page</h1>; }
 ```
 
 ---

@@ -168,28 +168,84 @@ const App = () => {
 
 ---
 
-### 33. What are React Server Components (RSCs)? How do they differ from Server-Side Rendering (SSR)?
+### 33. What are `<Activity />` and `useEffectEvent` in React 19.2, and what real enterprise UI problems do they solve?
 
 **Verbal Answer:**
 
-React Server Components are a new type of component that runs exclusively on the server. They are a major new feature that is changing how we build React applications.
+React 19.2 introduced two primitives—`<Activity />` and `useEffectEvent`—that solve two of the oldest architectural pain points in large React applications: preserving hidden UI state cleanly, and breaking `useEffect` dependency loops without stale closures.
 
-**Key characteristics of RSCs:**
+**1. `<Activity mode="visible" | "hidden">` (State-Preserving UI & Pre-rendering):**
+Previously, hiding a complex tab, drawer, or wizard step forced a bad trade-off:
+*   **Conditional rendering (`{open && <Panel />}`):** Unmounts the tree, destroying user form input, scroll position, and local filter state.
+*   **CSS hiding (`display: none`):** Keeps state alive, *but* effects stay mounted—meaning polling intervals, WebSocket subscriptions, and resize observers keep firing in the background and wasting CPU.
 
--   **Run only on the server:** They never re-render on the client and their code is never sent to the browser. This can significantly reduce your bundle size.
--   **Direct access to the backend:** Because they run on the server, they can directly access your database, file system, or any other backend resources without needing to make an API call.
--   **No state or lifecycle hooks:** They cannot use state (`useState`) or lifecycle hooks (`useEffect`) because they are not interactive.
--   **Can be mixed with client components:** You can seamlessly mix Server Components and Client Components in the same application.
+`<Activity />` solves both:
+*   When `mode="hidden"`, React visually hides the subtree, **unmounts and cleans up all effects** (pausing timers and subscriptions), **preserves component state and DOM nodes**, and defers any updates inside the hidden tree to low priority when the main thread is idle.
+*   When switched back to `mode="visible"`, state and scroll position return instantaneously and effects re-mount. You can also render likely next routes or tabs as `mode="hidden"` to **pre-render** them in the background.
 
-**Difference from Server-Side Rendering (SSR):**
+**2. `useEffectEvent` (Separating Reactive vs. Non-Reactive Logic in Effects):**
+A classic enterprise bug occurs when an effect connects to a WebSocket or analytics session based on `roomId`, and inside the message handler you want to read `theme` or `currentUserLocale` to show a toast. Adding `theme` to the dependency array disconnects and reconnects the WebSocket every time the user toggles dark mode; omitting it breaks `exhaustive-deps` and causes stale closures.
 
-SSR and RSCs are often confused, but they are very different.
+`useEffectEvent` wraps the callback so it always reads the latest props and state at the moment it fires, while **not** being reactive—so you deliberately omit it from the `useEffect` dependency array.
 
--   **SSR:** With SSR, your React components run on the server to generate the initial HTML for a page. This HTML is sent to the browser, which then "hydrates" it by attaching event listeners and making it interactive. The component code is still sent to the browser, and the component can re-render on the client. SSR is primarily for improving SEO and initial page load performance.
+**Common Interviewer Follow-ups:**
+*   *Can you pass an `useEffectEvent` function down as a prop to child components?* No—Effect Events are strictly for calling inside `useEffect`/`useLayoutEffect` in the same component (enforced by `eslint-plugin-react-hooks` v6+).
+*   *Should you wrap every tab in `<Activity>`?* Only tabs where preserving form/scroll state or instant switching matters—hidden DOM nodes still occupy memory.
 
--   **RSCs:** With RSCs, the component *only* runs on the server. It renders to a special format that can be streamed to the client and merged with the client-side component tree. The component code is not sent to the browser. RSCs are primarily for reducing bundle size and giving you direct access to your backend from your components.
+**Supporting Code Snippet (React 19.2 + TypeScript):**
 
-You can use RSCs and SSR together. For example, you could use SSR to render the initial HTML for a page that contains both Server Components and Client Components.
+```tsx
+import { Activity, useEffect, useEffectEvent, useState } from 'react';
+
+interface ChatPanelProps {
+  roomId: string;
+  theme: 'light' | 'dark';
+  onNotify: (msg: string, theme: 'light' | 'dark') => void;
+}
+
+function ChatPanel({ roomId, theme, onNotify }: ChatPanelProps) {
+  const [draft, setDraft] = useState('');
+
+  // Always reads the latest `theme` and `onNotify` without re-triggering the effect
+  const handleIncomingMessage = useEffectEvent((text: string) => {
+    onNotify(text, theme);
+  });
+
+  useEffect(() => {
+    const socket = new WebSocket(`wss://api.example.com/rooms/${roomId}`);
+    socket.onmessage = (event) => handleIncomingMessage(String(event.data));
+    return () => socket.close();
+  }, [roomId]); // Only reconnects when roomId changes — never on theme toggle!
+
+  return (
+    <textarea
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      placeholder="Draft message is preserved when this tab is hidden..."
+    />
+  );
+}
+
+export function WorkspaceTabs({ theme }: { theme: 'light' | 'dark' }) {
+  const [activeTab, setActiveTab] = useState<'chat' | 'analytics'>('chat');
+
+  return (
+    <div>
+      <button onClick={() => setActiveTab('chat')}>Chat</button>
+      <button onClick={() => setActiveTab('analytics')}>Analytics</button>
+
+      {/* Preserves unsent draft while closing the WebSocket when hidden */}
+      <Activity mode={activeTab === 'chat' ? 'visible' : 'hidden'}>
+        <ChatPanel
+          roomId="desk-ops"
+          theme={theme}
+          onNotify={(msg, t) => console.log(t, msg)}
+        />
+      </Activity>
+    </div>
+  );
+}
+```
 
 ---
 
@@ -378,64 +434,90 @@ Traditionally, you fetch data inside a `useEffect` hook. This requires you to ma
     2.  **Eliminates Race Conditions:** It avoids common bugs found in `useEffect` fetching logic where state updates might occur after a component has unmounted.
     3.  **Better UX:** It allows for more intentional and less jarring loading sequences. You can wrap multiple components in a single `Suspense` boundary to have them "pop in" together once all their data is ready.
 
-To use this pattern, you need a Suspense-enabled data fetching library like TanStack Query (with the `suspense: true` option) or Relay.
+To use this pattern, use a Suspense-native data-fetching API such as **TanStack Query v5's `useSuspenseQuery`** (which replaced v4's `suspense: true` option and guarantees `data` is non-undefined in TypeScript), React 19's `use(promise)` API, or Relay. Pair `<Suspense>` with `<ErrorBoundary>` and `QueryErrorResetBoundary` so users can retry failed requests cleanly.
 
 **Supporting Code Snippet:**
 
-**1. The Old `useEffect` Approach:**
+**1. The Legacy `useEffect` Approach:**
 
-```javascript
-import React, { useState, useEffect } from 'react';
+```tsx
+import { useEffect, useState } from 'react';
+
+interface User {
+  id: number;
+  name: string;
+}
 
 function UserProfile() {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
-    fetch('https://api.example.com/user/1')
-      .then(res => res.json())
-      .then(data => setUser(data))
-      .catch(err => setError(err))
+    const controller = new AbortController();
+    fetch('https://api.example.com/user/1', { signal: controller.signal })
+      .then((res) => res.json() as Promise<User>)
+      .then((data) => setUser(data))
+      .catch((err) => {
+        if (err.name !== 'AbortError') setError(err as Error);
+      })
       .finally(() => setIsLoading(false));
+
+    return () => controller.abort();
   }, []);
 
   if (isLoading) return <p>Loading profile...</p>;
-  if (error) return <p>Failed to load profile.</p>;
+  if (error || !user) return <p>Failed to load profile.</p>;
 
   return <h1>{user.name}</h1>;
 }
 ```
 
-**2. The Modern `Suspense` Approach (with TanStack Query):**
+**2. The Modern `Suspense` Approach (TanStack Query v5 + TypeScript):**
 
-```javascript
-import React, { Suspense } from 'react';
-import { useQuery } from '@tanstack/react-query';
+```tsx
+import { Suspense } from 'react';
+import { QueryErrorResetBoundary, useSuspenseQuery } from '@tanstack/react-query';
 import { ErrorBoundary } from 'react-error-boundary';
 
-// This component assumes data is present. It will suspend if not.
+interface User {
+  id: number;
+  name: string;
+}
+
+// `data` is strictly typed as `User` (never undefined)
 function UserProfile() {
-  // In v5, useSuspenseQuery is the dedicated hook. It doesn't return loading/error states.
-  const { data: user } = useSuspenseQuery({
+  const { data: user } = useSuspenseQuery<User>({
     queryKey: ['user', 1],
-    queryFn: () => fetch('https://api.example.com/user/1').then(res => res.json()),
+    queryFn: async ({ signal }) => {
+      const res = await fetch('https://api.example.com/user/1', { signal });
+      if (!res.ok) throw new Error('Failed to load profile');
+      return res.json() as Promise<User>;
+    },
   });
 
   return <h1>{user.name}</h1>;
 }
 
-// The parent component orchestrates the loading and error states.
-function App() {
+export function UserDashboard() {
   return (
-    <div>
-      <h2>User Dashboard</h2>
-      <ErrorBoundary fallback={<div>Something went wrong</div>}>
-        <Suspense fallback={<p>Loading profile...</p>}>
-          <UserProfile />
-        </Suspense>
-      </ErrorBoundary>
-    </div>
+    <QueryErrorResetBoundary>
+      {({ reset }) => (
+        <ErrorBoundary
+          onReset={reset}
+          fallbackRender={({ resetErrorBoundary }) => (
+            <div>
+              <p>Could not load profile.</p>
+              <button onClick={resetErrorBoundary}>Retry</button>
+            </div>
+          )}
+        >
+          <Suspense fallback={<p>Loading profile...</p>}>
+            <UserProfile />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+    </QueryErrorResetBoundary>
   );
 }
 ```

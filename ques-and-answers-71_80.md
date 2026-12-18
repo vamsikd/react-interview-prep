@@ -281,7 +281,7 @@ const TransactionTable = ({ data, columns }) => {
 
 ---
 
-### 75. How would you approach unit testing and integration testing for a modern React application built with React Router, Redux Toolkit, and TanStack Query? Describe the tools you would use (e.g., Vitest, React Testing Library) and how you would handle mocking for API calls and routing.
+### 75. How would you approach unit testing and integration testing for a modern React application built with TanStack Router, Redux Toolkit, and TanStack Query? Describe the tools you would use (e.g., Vitest, React Testing Library) and how you would handle mocking for API calls and routing.
 
 **Verbal Answer:**
 
@@ -293,18 +293,18 @@ The philosophy of RTL is to test components the way a user would interact with t
 **1. Unit Testing Simple/Presentational Components:**
 For components that just receive props and render UI, the tests are straightforward. I'd use RTL's `render` function, and then use queries like `getByRole`, `getByText`, etc., to assert that the component renders correctly based on the props it receives.
 
-**2. Testing Components with Hooks (Redux & React Router):**
-When a component is connected to Redux or React Router, you can't test it in complete isolation. You need to provide the necessary context.
-*   **React Router:** For components that use hooks like `useNavigate` or `useParams`, I'd wrap the component in a `<MemoryRouter>` in my test setup. This provides the routing context without needing a full browser environment. I can set the initial route in the `initialEntries` prop to test different scenarios.
+**2. Testing Components with Hooks (Redux & TanStack Router):**
+When a component is connected to Redux or TanStack Router, you can't test it in complete isolation. You need to provide the necessary context.
+*   **TanStack Router:** For components that use `<Link>`, `useNavigate`, `Route.useParams()`, or `Route.useSearch()`, I'd create an isolated router instance using `createMemoryHistory({ initialEntries: ['/accounts/42'] })` and `createRouter({ routeTree, history, context })`, then render `<RouterProvider router={router} />` inside my test helper. Because TanStack Router loads routes asynchronously, I'd `await router.load()` (or use RTL's `findBy...` queries) to assert on the rendered screen and verify navigation transitions cleanly without a real browser URL bar.
 *   **Redux Toolkit:** For components connected to Redux, I'd create a reusable `renderWithProviders` test utility. This function would wrap the component in a Redux `<Provider>` with a real Redux store created specifically for the test. I can pass a `preloadedState` to this function to test the component with different initial store states.
 
 **3. Testing Asynchronous Code (TanStack Query & API Calls):**
 This is the most complex part. The key is to mock the API calls so you're not making real network requests in your tests.
 *   **Mocking Library:** I would use **Mock Service Worker (MSW)**. MSW is powerful because it intercepts requests at the network level, meaning my components and hooks (like TanStack Query) don't even know they're being mocked. This is far superior to mocking `fetch` or `axios` directly.
-*   **Test Flow:** In my test file, I'd define MSW handlers for the specific API endpoints my component will call. The test would then render the component (using `renderWithProviders` if needed). I'd use RTL's `findBy...` queries, which automatically wait for the UI to update, to assert that the loading state disappears and the data from my mock handler is rendered correctly. For TanStack Query, I'd also wrap my component in a `QueryClientProvider` with a fresh `QueryClient` for each test to ensure tests are isolated.
+*   **Test Flow:** In my test file, I'd define MSW handlers for the specific API endpoints my component will call. The test would then render the component (using `renderWithProviders` if needed). I'd use RTL's `findBy...` queries, which automatically wait for the UI to update, to assert that the loading state disappears and the data from my mock handler is rendered correctly. For TanStack Query, I'd also wrap my component in a `QueryClientProvider` with a fresh `QueryClient` (with `retry: false`) for each test to ensure tests are isolated.
 
 **Integration Testing:**
-For integration tests, I'd assemble a full page or feature (e.g., a login form that redirects on success) and test the entire flow. The setup is the same (using `MemoryRouter`, a Redux provider, and MSW), but the test asserts the end-to-end behavior. For example: "When the user fills out the form and clicks submit, an API call is made, and upon a successful response, the user is navigated to the dashboard page."
+For integration tests, I'd assemble a full page or feature (e.g., a login form that redirects on success) and test the entire flow. The setup is the same (using TanStack Router's `createMemoryHistory` + `RouterProvider`, a Redux provider, a fresh `QueryClient`, and MSW), and the test asserts the end-to-end behavior. For example: "When the user fills out the form and clicks submit, an API call is made, and upon a successful response, `router.state.location.pathname` updates to `/dashboard` and the dashboard heading appears."
 
 This multi-layered approach, using RTL, Vitest, and MSW, allows for robust and maintainable testing of all aspects of a modern React application.
 

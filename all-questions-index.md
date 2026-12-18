@@ -2,7 +2,7 @@
 
 ### React & Modern JavaScript (1-10)
 
-1. What are the key new features in React 18, and how do they impact application development?
+1. What are the key new features in React 18, 19, and 19.2 (including React Compiler 1.0), and how do they impact enterprise development?
 2. Explain the difference between `useMemo` and `useCallback`. When would you use each?
 3. What is the purpose of `useEffect` and what are some common pitfalls?
 4. How does TanStack Query (formerly React Query) simplify data fetching and state management?
@@ -43,7 +43,7 @@
 
 31. What is the difference between `useLayoutEffect` and `useEffect`? When would you use `useLayoutEffect`?
 32. Explain the concept of "render props" in React. How does it compare to custom hooks?
-33. What are React Server Components (RSCs)? How do they differ from Server-Side Rendering (SSR)?
+33. What are `<Activity />` and `useEffectEvent` in React 19.2, and what real enterprise UI problems do they solve?
 34. You are building a feature that requires a complex, multi-step form (a wizard). How would you manage the state and validation for this form?
 35. What is Suspense for Data Fetching, and how does it compare to a useEffect approach?
 36. How can you use the Context API as a state management solution for simple use cases?
@@ -56,10 +56,10 @@
 
 41. What is the difference between Shadow DOM and Virtual DOM?
 42. How do you handle accessibility (a11y) in a React application? What are some common tools and best practices?
-43. What is `React.forwardRef` and what are its primary use cases?
+43. How does passing `ref` to custom components work in React 19 vs. `React.forwardRef` in React 18?
 44. Real-world Scenario: You are tasked with building a real-time chat feature in a SaaS application. What technologies and architectural patterns would you use?
 45. What are higher-order components (HOCs)? How do they compare to custom hooks and render props?
-46. How does React Router handle route matching and rendering?
+46. How does TanStack Router handle route matching, dynamic parameters, and nested rendering?
 47. What is the purpose of `useImperativeHandle`? Provide a use case.
 48. Tricky Question: If you call `setState` multiple times in a single function, does React re-render the component for each call? Explain why or why not.
 49. Coding Challenge: Create a custom hook `useLocalStorage` that mimics the `useState` hook but persists the state in `localStorage`.
@@ -71,9 +71,9 @@
 52. How do you test a custom hook in React?
 53. You are tasked with building a feature that requires fetching data from multiple dependent API endpoints (e.g., fetch user, then use user ID to fetch posts, then use post IDs to fetch comments). How would you handle this complex data fetching and caching scenario using TanStack Query in a performant and maintainable way?
 54. Explain the concept of "Islands Architecture" in the context of web development.
-55. What are some advanced features of Zod that you find useful?
-56. How would you implement a "load more" button with TanStack Query?
-57. What is the difference between `push` and `replace` in React Router?
+55. What are the most impactful advanced features of Zod (including Zod v4 updates) for enterprise applications?
+56. How would you implement a "load more" button with TanStack Query v5?
+57. What is the difference between `push` and `replace` navigation in TanStack Router?
 58. Tricky Question: How does React decide when to re-run a `useEffect` hook, and how do you correctly optimize a component that uses it?
 59. Coding Challenge: Create a `usePrevious` hook that returns the previous value of a prop or state.
 60. Coding Challenge: Implement a `useToggle` hook that provides a boolean state and a function to toggle it.
@@ -97,9 +97,35 @@
 72. (React 18+/TypeScript): Explain the purpose of the `satisfies` operator in TypeScript. Provide a practical React example where using `satisfies` improves type safety and developer experience without changing the underlying type of an object.
 73. (Hooks): What is `useTransition`? Explain how it helps in keeping the UI responsive and provide a code example of a feature (like a search input that filters a large list) that would benefit from it.
 74. (External Libraries/Scenario): Scenario: In a financial application, you are using TanStack Table to display a large, sortable, and filterable list of transactions. You need to add column-level filtering inputs in the table header. How would you implement this feature using TanStack Table's API?
-75. (Modern SPA Patterns/Unit Testing): How would you approach unit testing and integration testing for a modern React application built with React Router, Redux Toolkit, and TanStack Query? Describe the tools you would use (e.g., Vitest, React Testing Library) and how you would handle mocking for API calls and routing.
+75. (Modern SPA Patterns/Unit Testing): How would you approach unit testing and integration testing for a modern React application built with TanStack Router, Redux Toolkit, and TanStack Query? Describe the tools you would use (e.g., Vitest, React Testing Library) and how you would handle mocking for API calls and routing.
 76. (Performance Optimization): What is "tree shaking" and how does it work in the context of a modern JavaScript bundler like Vite or Webpack? What steps can you take as a developer to ensure your code is as "shakeable" as possible to reduce bundle size?
 77. (Real-world SaaS Scenario): Real-world Scenario: Your SaaS application has a feature that allows users to export large datasets as a CSV file. This operation can take a long time and block the main thread, freezing the UI. How would you implement this feature in a non-blocking way, providing feedback to the user, without using a server-side solution?
 78. (Best Practices/Coding Scenario): Explain the concept of "atomic design" as a methodology for structuring a React component library. Describe the different levels (atoms, molecules, organisms, etc.) and how this approach promotes reusability and consistency.
 79. (Coding Challenge): Create a `useIntersectionObserver` custom hook. This hook should take a ref to an element and a callback function. The callback should be invoked when the element enters or leaves the viewport. It should also accept options for the `IntersectionObserver` (like `root`, `rootMargin`, and `threshold`).
 80. (Coding Challenge): Implement a simple "Toast" notification system. You should have a `ToastProvider` that manages the state of all toasts and a `useToasts` hook that allows any component to add a new toast. The toasts should automatically disappear after a few seconds.
+
+### Late-2026 Modern React, Enterprise SaaS & Banking (81-90)
+
+81. (React 19.2 / Compiler): How does React Compiler 1.0 work, how does it change `useMemo`, `useCallback`, and `React.memo`, and what Rules of React violations cause it to bail out?
+82. (External Libraries / Design System): Scenario: How would you architect a multi-tenant enterprise design system using Tailwind CSS v4 and shadcn/ui?
+83. (External Libraries / Routing): Scenario: How does TanStack Router achieve 100% end-to-end type safety (routes, params, and Zod search params), and how do you integrate its loaders with TanStack Query v5 in an enterprise app?
+84. (External Libraries / Axios Auth): Scenario: How do you implement an Axios response interceptor for JWT token refresh when 5 concurrent API requests fail with `401 Unauthorized` simultaneously?
+85. (Security / Banking SaaS): Real-world Scenario: In a regulated banking/finance SaaS SPA, how do you design authentication and browser security (OAuth 2.0 + PKCE, BFF pattern, and CSP)?
+86. (Hooks / Concurrency): Tricky Question: Explain `useSyncExternalStore` and `useDeferredValue` vs. `useTransition`. Why is `useSyncExternalStore` required for external stores in concurrent React?
+87. (Modern SPA Patterns / Resilience): How do you design granular Error Boundaries and recovery flows in a React 19 + TanStack Query enterprise application?
+88. (Real-world Scenario / Banking & Finance): What frontend engineering pitfalls must you handle when building money-transfer or financial ledger UIs?
+89. (Coding Challenge): Implement a reusable, type-safe `createSingleFlightRefresh` utility that deduplicates concurrent async token refreshes and retries queued callers.
+90. (Coding Challenge): Build an accessible Compound `Modal` component in React 19 using the native `<dialog>` element, Context, `useId`, and `ref` as a prop (no `forwardRef`).
+
+### TanStack Query v5 Enterprise Deep-Dive (91-100)
+
+91. (TanStack Query v5 / Architecture): Scenario: How do you design a scalable Query Key Factory and cache invalidation strategy in a large enterprise application?
+92. (TanStack Query v5 / Mutations): Scenario: Compare cache-based optimistic updates (`onMutate` + rollback) vs. UI-based optimistic updates (`variables` / `useMutationState`) in TanStack Query v5. When would you choose each?
+93. (TanStack Query v5 / Performance): Explain the exact TanStack Query v5 cache lifecycle (`staleTime` vs. `gcTime`), `isPending` vs. `isLoading` vs. `isFetching`, and how `select` + structural sharing prevent unnecessary re-renders.
+94. (TanStack Query v5 / Real-Time): Scenario: How do you integrate real-time WebSocket or Server-Sent Events (SSE) updates with TanStack Query without causing duplicate HTTP refetches?
+95. (TanStack Query v5 + TanStack Table): Scenario: How do you wire TanStack Query v5 with TanStack Table v8 for a server-side paginated, sorted, and searchable financial transactions grid—preventing search race conditions and page flicker?
+96. (TanStack Query v5 / Resilience): Scenario: In TanStack Query v5, `onError` was removed from `useQuery`. How do you architect global error notifications, smart HTTP retry policies, and background error handling?
+97. (TanStack Query v5 / Tricky): Tricky Question: How do you handle `initialData` vs. `placeholderData` in TanStack Query v5, and what subtle caching bug happens if you mix them up?
+98. (TanStack Query v5 / Async Jobs): Scenario: How do you implement conditional smart polling (e.g., tracking an async bank wire settlement or report export job) using TanStack Query v5?
+99. (Coding Challenge / TanStack Query): Implement a reusable `useOptimisticListMutation` custom hook in TypeScript using TanStack Query v5 that adds an item optimistically to a cached list, handles rollback on error, and reconciles on settle.
+100. (Coding Challenge / Testing): Write an isolated Vitest + React Testing Library + MSW test harness for a TanStack Query v5 component that tests loading, success, and error-retry states without leaking cache between tests.

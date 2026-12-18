@@ -101,64 +101,72 @@ Here are some best practices:
 
 2.  **Use multiple `useSelector` calls instead of one large one.** If a component needs multiple, unrelated pieces of state, it's often better to use multiple `useSelector` calls. This way, a change in one piece of state won't cause a re-render if the other pieces haven't changed.
 
-3.  **For derived data, use `createSelector` from `reselect`.** If you need to compute a value from the state, don't do it inside your component. Instead, use `createSelector` to create a memoized selector. This selector will only re-compute the value if the input selectors have changed, and it will return the same instance of the derived data if the inputs are the same. This is especially important for arrays and objects, as it prevents unnecessary re-renders caused by creating new references.
+3.  **For derived data, use `createSelector` from `@reduxjs/toolkit`.** Redux Toolkit v2 re-exports Reselect v5's `createSelector` (which also includes built-in dev-mode stability checks that warn when a selector returns a new reference unnecessarily). Never compute `.filter()` or `.map()` directly inside `useSelector` without memoization.
 
-4.  **Be careful with object and array references.** If your selector returns a new object or array every time, your component will re-render even if the data is the same. `createSelector` helps with this, but you also need to make sure your reducers are not creating new references unnecessarily.
+4.  **Use pre-typed hooks (`useAppSelector`) and slice selectors.** In Redux Toolkit v2, you can define `selectors` directly inside `createSlice` and type `useSelector.withTypes<RootState>()` so components get full type safety without repeating `RootState`.
 
-5.  **Provide a custom equality function.** `useSelector` can take a second argument, an equality function. By default, it uses strict equality (`===`). You can provide a custom function, like `shallowEqual` from `react-redux`, to do a shallow comparison of objects. This can be useful, but it's often better to use memoized selectors.
+5.  **Provide `shallowEqual` only for small flat objects.** `useSelector` uses strict equality (`===`) by default. Passing `shallowEqual` from `react-redux` works for simple flat projections, though memoized `createSelector` or multiple atomic `useSelector` calls are usually cleaner.
 
-By following these practices, you can ensure that your components only re-render when they absolutely need to, which can significantly improve the performance of your application.
+By following these practices, components only re-render when the exact slice of state they depend on changes.
 
-**Supporting Code Snippet:**
+**Supporting Code Snippet (Redux Toolkit v2 + TypeScript):**
 
-```typescript
-import { useSelector, shallowEqual } from 'react-redux';
-import { createSelector } from 'reselect';
+```tsx
+import { createSelector } from '@reduxjs/toolkit';
+import { shallowEqual, useSelector } from 'react-redux';
 
-// State shape
-// {
-//   user: { name: 'John', age: 30 },
-//   posts: [{ id: 1, title: 'Post 1' }, { id: 2, title: 'Post 2' }]
-// }
+interface Post {
+  id: string;
+  title: string;
+  published: boolean;
+}
 
-// Good: Select only the data you need
-const UserName = () => {
-  const userName = useSelector(state => state.user.name);
+interface RootState {
+  user: { name: string; age: number };
+  posts: Post[];
+}
+
+// Pre-typed hook (React-Redux v9+)
+export const useAppSelector = useSelector.withTypes<RootState>();
+
+// Good: Atomic primitive selection (no re-render when user.age changes)
+export function UserName() {
+  const userName = useAppSelector((state) => state.user.name);
   return <div>{userName}</div>;
-};
+}
 
-// Bad: Selects the whole user object, will re-render if age changes
-const UserNameBad = () => {
-  const user = useSelector(state => state.user);
-  return <div>{user.name}</div>;
-};
-
-// Good: Using createSelector for derived data
-const selectPosts = state => state.posts;
-const selectPostTitles = createSelector(
-  [selectPosts],
-  (posts) => posts.map(post => post.title) // This will be memoized
+// Good: Memoized derived selector via RTK's createSelector
+const selectPosts = (state: RootState) => state.posts;
+const selectPublishedTitles = createSelector([selectPosts], (posts) =>
+  posts.filter((post) => post.published).map((post) => post.title),
 );
 
-const PostTitles = () => {
-  const postTitles = useSelector(selectPostTitles);
+export function PostTitles() {
+  const postTitles = useAppSelector(selectPublishedTitles);
   return (
     <ul>
-      {postTitles.map(title => <li key={title}>{title}</li>)}
+      {postTitles.map((title) => (
+        <li key={title}>{title}</li>
+      ))}
     </ul>
   );
-};
+}
 
-// Using shallowEqual for objects (use with caution)
-const UserProfile = () => {
-    const user = useSelector(state => state.user, shallowEqual);
-    return <div>{user.name}, {user.age}</div>
+// Acceptable for small flat object projections
+export function UserSummary() {
+  const summary = useAppSelector(
+    (state) => ({ name: state.user.name, age: state.user.age }),
+    shallowEqual,
+  );
+  return (
+    <div>
+      {summary.name} ({summary.age})
+    </div>
+  );
 }
 ```
 
 ---
-
-### 14. How do you handle API call design in a large enterprise application?
 
 ### 14. How do you handle API call design in a large enterprise application?
 

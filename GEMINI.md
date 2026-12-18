@@ -1,5 +1,5 @@
 # Interview Preparation
-I am preparing for interviews. I am a Full Stack developer, my profile involves working with react 18+, typescript, react router, redux toolkit, tanstack query, tanstack table, tailwindcss, shadcn, react hook from with zod, axios, enterprise design patterns. playing a senior role 10+ years of experiance in enterprise and SaaS, banking, finance. Please generate interview preparation material for me.
+I am preparing for interviews. I am a Full Stack developer, my profile involves working with react 18+, typescript, tanstack router, redux toolkit, tanstack query, tanstack table, tailwindcss, shadcn, react hook from with zod, axios, enterprise design patterns. playing a senior role 10+ years of experiance in enterprise and SaaS, banking, finance. Please generate interview preparation material for me.
 Instructions:
 1. Generate interview questions that have very HIGH probability of asking in REAL INTERVIEW. My profile (mix of fundamental, technical, design/architecture, and scenario-based).
 2. Provide clear, structured answers with clear explanation and code snippets  where ever it is necessary 
@@ -7,7 +7,7 @@ Instructions:
     ○ React 18+ and TypeScript (30%)
     ○ hooks (in and around) (10%)
     ○ Latest JavaScript/Html features (10%)
-    ○ scenario based usage of extenal libraries (TypeScript, react router, redux toolkit, tanstack query, tanstack table, tailwindcss, shadcn, react hook from with zod, axios) (10%)
+    ○ scenario based usage of extenal libraries (TypeScript, tanstack router, redux toolkit, tanstack query, tanstack table, tailwindcss, shadcn, react hook from with zod, axios) (10%)
     ○ Coding scenatios and best practices (10%)
     ○ Modren SPA patterns. design patterns for enterprise apps (10%)
         - Component design
